@@ -27,18 +27,20 @@ button.on{background:#2563eb;color:#fff;border-color:#2563eb}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 let DATA=[];
-let state=JSON.parse(localStorage.getItem('kanji-test-v2')||'{}');
+let state=JSON.parse(localStorage.getItem('kanji-test-v3')||'{}');
 state.records=state.records||{};
 let filter={lecture:'all'};
 let order=[],pos=0;
-function save(){localStorage.setItem('kanji-test-v2',JSON.stringify(state))}
+function save(){localStorage.setItem('kanji-test-v3',JSON.stringify(state))}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function qid(q){return q.lecture+'-'+q.answerWord+'-'+q.targetKanji}
+function qid(q){return (q.series||'')+q.lecture+'-'+q.answerWord+'-'+q.targetKanji}
+function lecKey(q){return (q.series||'')+'-'+q.lecture}
+function lecLabel(k){const p=k.split('-');return p.length>1?p[0]+' 第'+p[1]+'講':'第'+k+'講'}
 function stats(){let done=0,ok=0;DATA.forEach(q=>{const r=state.records[qid(q)];if(r){done++;if(r.ok)ok++}});return{done,ok,total:DATA.length}}
 function header(){const s=stats();document.getElementById('prog').textContent=`解いた ${s.done}/${s.total}　正解 ${s.ok}`;document.getElementById('barfill').style.width=(s.total?s.done/s.total*100:0)+'%'}
-function lectures(){return [...new Set(DATA.map(q=>q.lecture))].sort((a,b)=>a-b)}
+function lectures(){return [...new Set(DATA.map(lecKey))].sort((a,b)=>{const pa=a.split('-'),pb=b.split('-');if(pa[0]!==pb[0])return pa[0]==='基礎'?-1:1;return (+pa[1])-(+pb[1])})}
 function buildOrder(shuffle){
-  order=DATA.map((q,i)=>i).filter(i=>filter.lecture==='all'||DATA[i].lecture===filter.lecture);
+  order=DATA.map((q,i)=>i).filter(i=>filter.lecture==='all'||lecKey(DATA[i])===filter.lecture);
   if(shuffle)for(let i=order.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
   pos=0;
 }
@@ -46,7 +48,7 @@ function home(){
   header();
   let h='<h2>範囲を選ぶ</h2><p class="small">傍線部に相当する漢字を含むものを、①〜④のうちから一つ選ぶ形式です。</p><div class="controls">';
   h+=`<button class="${filter.lecture==='all'?'on':''}" onclick="setLecture('all')">全体</button>`;
-  lectures().forEach(l=>{h+=`<button class="${filter.lecture===l?'on':''}" onclick="setLecture(${l})">第${l}講</button>`});
+  lectures().forEach(l=>{h+=`<button class="${filter.lecture===l?'on':''}" onclick="setLecture('${l}')">${lecLabel(l)}</button>`});
   h+='</div>';
   buildOrder(false);
   h+=`<p class="small">対象 ${order.length}問</p>`;
@@ -63,7 +65,7 @@ function show(){
   const q=DATA[order[pos]];
   const r=state.records[qid(q)];
   let h=`<p><button onclick="home()">← 範囲選択</button></p>`;
-  h+=`<p class="small">第${q.lecture}講　${pos+1} / ${order.length}問目</p>`;
+  h+=`<p class="small">${lecLabel(lecKey(q))}　${pos+1} / ${order.length}問目</p>`;
   const prompt=esc(q.prompt).replace(esc(q.targetKana),`<b>${esc(q.targetKana)}</b>`);
   h+=`<div class="prompt">${prompt}</div>`;
   h+=`<p class="small">傍線部に相当する漢字を含むものを選べ。</p>`;
