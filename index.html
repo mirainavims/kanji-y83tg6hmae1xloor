@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>漢字テスト</title>
+<title>漢字テスト（共通テスト形式）</title>
 <style>
 *{box-sizing:border-box}
 body{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;background:#fff;color:#111;margin:0;line-height:1.7}
@@ -21,45 +21,32 @@ button.on{background:#2563eb;color:#fff;border-color:#2563eb}
 .exp{border-left:4px solid #2563eb;padding:10px 14px;margin:14px 0;background:#f8fafc;font-size:20px}
 .nav{display:flex;gap:8px;justify-content:space-between;margin:20px 0}
 .small{font-size:14px;color:#555}
-input[type=text]{font:inherit;font-size:24px;padding:12px;width:min(420px,90%);border:1px solid #888;border-radius:10px}
 </style></head><body>
-<header><h1>漢字テスト</h1><div id="prog" class="small"></div><div class="bar"><i id="barfill"></i></div></header>
+<header><h1>漢字テスト（共通テスト形式）</h1><div id="prog" class="small"></div><div class="bar"><i id="barfill"></i></div></header>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 let DATA=[];
-let state=JSON.parse(localStorage.getItem('kanji-test-v1')||'{}');
+let state=JSON.parse(localStorage.getItem('kanji-test-v2')||'{}');
 state.records=state.records||{};
-let filter={lecture:'all',type:'all'};
-let order=[],pos=0,mode='choice';
-function save(){localStorage.setItem('kanji-test-v1',JSON.stringify(state))}
+let filter={lecture:'all'};
+let order=[],pos=0;
+function save(){localStorage.setItem('kanji-test-v2',JSON.stringify(state))}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function qid(q){return q.lecture+'-'+q.type+'-'+q.target+'-'+q.answer}
+function qid(q){return q.lecture+'-'+q.answerWord+'-'+q.targetKanji}
 function stats(){let done=0,ok=0;DATA.forEach(q=>{const r=state.records[qid(q)];if(r){done++;if(r.ok)ok++}});return{done,ok,total:DATA.length}}
 function header(){const s=stats();document.getElementById('prog').textContent=`解いた ${s.done}/${s.total}　正解 ${s.ok}`;document.getElementById('barfill').style.width=(s.total?s.done/s.total*100:0)+'%'}
 function lectures(){return [...new Set(DATA.map(q=>q.lecture))].sort((a,b)=>a-b)}
 function buildOrder(shuffle){
-  order=DATA.map((q,i)=>i).filter(i=>{
-    const q=DATA[i];
-    if(filter.lecture!=='all'&&q.lecture!==filter.lecture)return false;
-    if(filter.type!=='all'&&q.type!==filter.type)return false;
-    return true;
-  });
+  order=DATA.map((q,i)=>i).filter(i=>filter.lecture==='all'||DATA[i].lecture===filter.lecture);
   if(shuffle)for(let i=order.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
   pos=0;
 }
 function home(){
   header();
-  let h='<h2>範囲を選ぶ</h2><div class="controls">';
+  let h='<h2>範囲を選ぶ</h2><p class="small">傍線部に相当する漢字を含むものを、①〜④のうちから一つ選ぶ形式です。</p><div class="controls">';
   h+=`<button class="${filter.lecture==='all'?'on':''}" onclick="setLecture('all')">全体</button>`;
   lectures().forEach(l=>{h+=`<button class="${filter.lecture===l?'on':''}" onclick="setLecture(${l})">第${l}講</button>`});
-  h+='</div><div class="controls">';
-  h+=`<button class="${filter.type==='all'?'on':''}" onclick="setType('all')">読み＋書き</button>`;
-  h+=`<button class="${filter.type==='write'?'on':''}" onclick="setType('write')">書き</button>`;
-  h+=`<button class="${filter.type==='read'?'on':''}" onclick="setType('read')">読み</button>`;
-  h+='</div><div class="controls">';
-  h+=`<button class="${mode==='choice'?'on':''}" onclick="mode='choice';home()">選択式</button>`;
-  h+=`<button class="${mode==='input'?'on':''}" onclick="mode='input';home()">入力式</button>`;
   h+='</div>';
   buildOrder(false);
   h+=`<p class="small">対象 ${order.length}問</p>`;
@@ -68,47 +55,43 @@ function home(){
   document.getElementById('app').innerHTML=h;window.scrollTo(0,0);
 }
 function setLecture(v){filter.lecture=v;home()}
-function setType(v){filter.type=v;home()}
 function start(shuffle){buildOrder(shuffle);if(!order.length){alert('対象の問題がありません');return}show()}
-let curChoices=[];
+let curChoices=[],shownFor=null;
+const MARKS=['①','②','③','④'];
 function show(){
   header();
   const q=DATA[order[pos]];
   const r=state.records[qid(q)];
   let h=`<p><button onclick="home()">← 範囲選択</button></p>`;
-  h+=`<p class="small">第${q.lecture}講　${q.type==='write'?'書き':'読み'}　${pos+1} / ${order.length}問目</p>`;
-  const prompt=esc(q.prompt).replace(esc(q.target),`<b>${esc(q.target)}</b>`);
+  h+=`<p class="small">第${q.lecture}講　${pos+1} / ${order.length}問目</p>`;
+  const prompt=esc(q.prompt).replace(esc(q.targetKana),`<b>${esc(q.targetKana)}</b>`);
   h+=`<div class="prompt">${prompt}</div>`;
-  h+=`<p class="small">${q.type==='write'?'傍線部を漢字に直すと？':'傍線部の読みは？'}</p>`;
-  if(mode==='choice'){
-    curChoices=[...q.choices];
+  h+=`<p class="small">傍線部に相当する漢字を含むものを選べ。</p>`;
+  if(shownFor!==order[pos]){
+    shownFor=order[pos];
+    curChoices=q.choices.map((c,i)=>({...c,orig:i}));
     for(let i=curChoices.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[curChoices[i],curChoices[j]]=[curChoices[j],curChoices[i]]}
-    curChoices.forEach((c,i)=>{
-      let cls='';
-      if(r&&c===q.answer)cls='ok';else if(r&&r.sel===c)cls='ng';
-      h+=`<button class="choice ${cls}" ${r?'disabled':''} onclick="ansChoice(${i})">${esc(c)}</button>`;
-    });
-  }else{
-    h+=`<p><input type="text" id="ansinput" ${r?'disabled':''} value="${r?esc(r.sel):''}" placeholder="${q.type==='write'?'漢字で入力':'ひらがなで入力'}"></p>`;
-    if(!r)h+=`<p><button onclick="ansInput()">採点する</button></p>`;
   }
+  curChoices.forEach((c,i)=>{
+    let cls='';
+    if(r&&c.orig===q.answerIndex)cls='ok';else if(r&&r.sel===c.kana)cls='ng';
+    h+=`<button class="choice ${cls}" ${r?'disabled':''} onclick="ansChoice(${i})">${MARKS[i]} ${esc(c.kana)}</button>`;
+  });
   if(r){
-    h+=`<div class="exp">${r.ok?'○ 正解':'✕ 不正解'}　答え：<b>${esc(q.answer)}</b>${q.note?'<br><span class="small">'+esc(q.note)+'</span>':''}</div>`;
+    const correct=q.choices[q.answerIndex];
+    const others=q.choices.filter((c,i)=>i!==q.answerIndex).map(c=>`${esc(c.kana)}＝${esc(c.kanji)}`).join('、');
+    h+=`<div class="exp">${r.ok?'○ 正解':'✕ 不正解'}　傍線部は「${esc(q.answerWord)}」の「${esc(q.targetKanji)}」。<br>正解：<b>${esc(correct.kana)}＝${esc(correct.kanji)}</b><br><span class="small">他は ${others}</span></div>`;
     h+=`<p><button onclick="retry()">解き直す</button></p>`;
   }
   h+=`<div class="nav"><button ${pos>0?'':'disabled'} onclick="pos--;show()">← 前</button><button ${pos<order.length-1?'':'disabled'} onclick="pos++;show()">次 →</button></div>`;
   document.getElementById('app').innerHTML=h;window.scrollTo(0,0);
-  const inp=document.getElementById('ansinput');
-  if(inp&&!r){inp.focus();inp.addEventListener('keydown',e=>{if(e.key==='Enter')ansInput()})}
 }
-function record(sel){
+function ansChoice(i){
   const q=DATA[order[pos]];
-  const norm=s=>String(s).trim().replace(/\s+/g,'');
-  state.records[qid(q)]={sel:sel,ok:norm(sel)===norm(q.answer),at:Date.now()};
+  const c=curChoices[i];
+  state.records[qid(q)]={sel:c.kana,ok:c.orig===q.answerIndex,at:Date.now()};
   save();show();
 }
-function ansChoice(i){record(curChoices[i])}
-function ansInput(){const v=document.getElementById('ansinput').value;if(!v.trim())return;record(v)}
 function retry(){const q=DATA[order[pos]];delete state.records[qid(q)];save();show()}
 // 本人限定: 問題データは公開ファイルに含めず、Supabase Storage 非公開バケット info-data の
 // kanji.json を、本人のGoogleアカウントでログインした時だけ読み込む。
