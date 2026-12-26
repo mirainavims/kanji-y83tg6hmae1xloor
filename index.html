@@ -1,0 +1,156 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>漢字テスト</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;background:#fff;color:#111;margin:0;line-height:1.7}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #ccc;padding:10px 16px;z-index:5}
+h1{font-size:20px;margin:0}.bar{height:8px;background:#eee;border:1px solid #bbb;margin-top:6px}
+.bar i{display:block;height:100%;background:#2563eb;width:0}
+main{max-width:900px;margin:0 auto;padding:16px}
+button{font:inherit;background:#fff;border:1px solid #888;border-radius:10px;padding:10px 16px;cursor:pointer;font-size:17px}
+button:active{background:#eef}
+button.on{background:#2563eb;color:#fff;border-color:#2563eb}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.prompt{font-size:clamp(24px,4.5vw,36px);margin:28px 0;line-height:1.9}
+.prompt b{color:#b91c1c;text-decoration:underline;text-underline-offset:6px}
+.choice{display:block;width:100%;text-align:left;margin:10px 0;padding:14px 16px;font-size:clamp(20px,3.5vw,28px)}
+.choice.ok{border-color:#15803d;background:#f0fdf4}
+.choice.ng{border-color:#dc2626;background:#fef2f2}
+.choice:disabled{color:#111;opacity:1;cursor:default}
+.exp{border-left:4px solid #2563eb;padding:10px 14px;margin:14px 0;background:#f8fafc;font-size:20px}
+.nav{display:flex;gap:8px;justify-content:space-between;margin:20px 0}
+.small{font-size:14px;color:#555}
+input[type=text]{font:inherit;font-size:24px;padding:12px;width:min(420px,90%);border:1px solid #888;border-radius:10px}
+</style></head><body>
+<header><h1>漢字テスト</h1><div id="prog" class="small"></div><div class="bar"><i id="barfill"></i></div></header>
+<main id="app"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+let DATA=[];
+let state=JSON.parse(localStorage.getItem('kanji-test-v1')||'{}');
+state.records=state.records||{};
+let filter={lecture:'all',type:'all'};
+let order=[],pos=0,mode='choice';
+function save(){localStorage.setItem('kanji-test-v1',JSON.stringify(state))}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function qid(q){return q.lecture+'-'+q.type+'-'+q.target+'-'+q.answer}
+function stats(){let done=0,ok=0;DATA.forEach(q=>{const r=state.records[qid(q)];if(r){done++;if(r.ok)ok++}});return{done,ok,total:DATA.length}}
+function header(){const s=stats();document.getElementById('prog').textContent=`解いた ${s.done}/${s.total}　正解 ${s.ok}`;document.getElementById('barfill').style.width=(s.total?s.done/s.total*100:0)+'%'}
+function lectures(){return [...new Set(DATA.map(q=>q.lecture))].sort((a,b)=>a-b)}
+function buildOrder(shuffle){
+  order=DATA.map((q,i)=>i).filter(i=>{
+    const q=DATA[i];
+    if(filter.lecture!=='all'&&q.lecture!==filter.lecture)return false;
+    if(filter.type!=='all'&&q.type!==filter.type)return false;
+    return true;
+  });
+  if(shuffle)for(let i=order.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+  pos=0;
+}
+function home(){
+  header();
+  let h='<h2>範囲を選ぶ</h2><div class="controls">';
+  h+=`<button class="${filter.lecture==='all'?'on':''}" onclick="setLecture('all')">全体</button>`;
+  lectures().forEach(l=>{h+=`<button class="${filter.lecture===l?'on':''}" onclick="setLecture(${l})">第${l}講</button>`});
+  h+='</div><div class="controls">';
+  h+=`<button class="${filter.type==='all'?'on':''}" onclick="setType('all')">読み＋書き</button>`;
+  h+=`<button class="${filter.type==='write'?'on':''}" onclick="setType('write')">書き</button>`;
+  h+=`<button class="${filter.type==='read'?'on':''}" onclick="setType('read')">読み</button>`;
+  h+='</div><div class="controls">';
+  h+=`<button class="${mode==='choice'?'on':''}" onclick="mode='choice';home()">選択式</button>`;
+  h+=`<button class="${mode==='input'?'on':''}" onclick="mode='input';home()">入力式</button>`;
+  h+='</div>';
+  buildOrder(false);
+  h+=`<p class="small">対象 ${order.length}問</p>`;
+  h+=`<div class="controls"><button onclick="start(false)">順番に始める</button><button onclick="start(true)">シャッフルして始める</button></div>`;
+  h+=`<div class="controls"><button onclick="if(confirm('記録を消しますか')){state.records={};save();home()}">記録をリセット</button><button onclick="logout()">ログアウト</button></div>`;
+  document.getElementById('app').innerHTML=h;window.scrollTo(0,0);
+}
+function setLecture(v){filter.lecture=v;home()}
+function setType(v){filter.type=v;home()}
+function start(shuffle){buildOrder(shuffle);if(!order.length){alert('対象の問題がありません');return}show()}
+let curChoices=[];
+function show(){
+  header();
+  const q=DATA[order[pos]];
+  const r=state.records[qid(q)];
+  let h=`<p><button onclick="home()">← 範囲選択</button></p>`;
+  h+=`<p class="small">第${q.lecture}講　${q.type==='write'?'書き':'読み'}　${pos+1} / ${order.length}問目</p>`;
+  const prompt=esc(q.prompt).replace(esc(q.target),`<b>${esc(q.target)}</b>`);
+  h+=`<div class="prompt">${prompt}</div>`;
+  h+=`<p class="small">${q.type==='write'?'傍線部を漢字に直すと？':'傍線部の読みは？'}</p>`;
+  if(mode==='choice'){
+    curChoices=[...q.choices];
+    for(let i=curChoices.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[curChoices[i],curChoices[j]]=[curChoices[j],curChoices[i]]}
+    curChoices.forEach((c,i)=>{
+      let cls='';
+      if(r&&c===q.answer)cls='ok';else if(r&&r.sel===c)cls='ng';
+      h+=`<button class="choice ${cls}" ${r?'disabled':''} onclick="ansChoice(${i})">${esc(c)}</button>`;
+    });
+  }else{
+    h+=`<p><input type="text" id="ansinput" ${r?'disabled':''} value="${r?esc(r.sel):''}" placeholder="${q.type==='write'?'漢字で入力':'ひらがなで入力'}"></p>`;
+    if(!r)h+=`<p><button onclick="ansInput()">採点する</button></p>`;
+  }
+  if(r){
+    h+=`<div class="exp">${r.ok?'○ 正解':'✕ 不正解'}　答え：<b>${esc(q.answer)}</b>${q.note?'<br><span class="small">'+esc(q.note)+'</span>':''}</div>`;
+    h+=`<p><button onclick="retry()">解き直す</button></p>`;
+  }
+  h+=`<div class="nav"><button ${pos>0?'':'disabled'} onclick="pos--;show()">← 前</button><button ${pos<order.length-1?'':'disabled'} onclick="pos++;show()">次 →</button></div>`;
+  document.getElementById('app').innerHTML=h;window.scrollTo(0,0);
+  const inp=document.getElementById('ansinput');
+  if(inp&&!r){inp.focus();inp.addEventListener('keydown',e=>{if(e.key==='Enter')ansInput()})}
+}
+function record(sel){
+  const q=DATA[order[pos]];
+  const norm=s=>String(s).trim().replace(/\s+/g,'');
+  state.records[qid(q)]={sel:sel,ok:norm(sel)===norm(q.answer),at:Date.now()};
+  save();show();
+}
+function ansChoice(i){record(curChoices[i])}
+function ansInput(){const v=document.getElementById('ansinput').value;if(!v.trim())return;record(v)}
+function retry(){const q=DATA[order[pos]];delete state.records[qid(q)];save();show()}
+// 本人限定: 問題データは公開ファイルに含めず、Supabase Storage 非公開バケット info-data の
+// kanji.json を、本人のGoogleアカウントでログインした時だけ読み込む。
+// バケットのSELECTポリシー（本人メールのみ）が実際の門番で、ここでのメール照合は表示用。
+const SUPABASE_URL='https://bwpdilsfaizabnucwlth.supabase.co';
+const SUPABASE_KEY='sb_publishable_05sZOeQ_c_Kc3k75mnYSKw_Grxq_0p1';
+const OWNER_EMAIL='masato.hiroshima08@gmail.com';
+let sb=null;
+try{sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY)}catch(e){}
+function gateShow(html){document.getElementById('app').innerHTML=html}
+async function login(){
+  const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin+window.location.pathname}});
+  if(error)gateShow('<h2>ログインできませんでした</h2><p class="small">'+esc(error.message)+'</p><p><button onclick="gate()">戻る</button></p>');
+}
+async function logout(){try{await sb.auth.signOut()}catch(e){}gate()}
+async function gate(){
+  if(!sb){gateShow('<h2>読み込みに失敗しました</h2><p class="small">通信環境を確認して再読み込みしてください。</p>');return}
+  gateShow('<p>確認中…</p>');
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session){
+    gateShow('<h2>本人限定</h2><p class="small">このテストは本人のGoogleアカウントでログインした時だけ開けます。</p><p><button onclick="login()">Googleでログイン</button></p>');
+    return;
+  }
+  if((session.user.email||'')!==OWNER_EMAIL){
+    gateShow('<h2>本人限定</h2><p class="small">このアカウントでは開けません。本人のGoogleアカウントでログインし直してください。</p><p><button onclick="logout()">ログアウト</button></p>');
+    return;
+  }
+  gateShow('<p>問題を読み込み中…</p>');
+  const {data:blob,error}=await sb.storage.from('info-data').download('kanji.json');
+  if(error||!blob){
+    gateShow('<h2>問題を読み込めませんでした</h2><p class="small">'+esc(error?error.message:'不明なエラー')+'</p><p><button onclick="gate()">再試行</button> <button onclick="logout()">ログアウト</button></p>');
+    return;
+  }
+  try{
+    const payload=JSON.parse(await blob.text());
+    DATA=Array.isArray(payload)?payload:payload.data;
+    if(!Array.isArray(DATA)||!DATA.length)throw new Error('データが空です');
+  }catch(e){
+    gateShow('<h2>問題データを開けませんでした</h2><p class="small">'+esc(e.message)+'</p><p><button onclick="gate()">再試行</button></p>');
+    return;
+  }
+  home();
+}
+gate();
+</script></body></html>
